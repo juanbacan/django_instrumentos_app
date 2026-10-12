@@ -70,9 +70,9 @@ def _validate_opciones_progresivas(data):
             if 'texto_pregunta' not in item_data:
                 raise ImportTestError(f'{prefix}: falta el campo "texto_pregunta".')
             opciones = item_data.get('opciones')
-            if not isinstance(opciones, list) or len(opciones) != 4:
+            if not isinstance(opciones, list) or len(opciones) < 2:
                 raise ImportTestError(
-                    f'{prefix}: debe incluir exactamente 4 "opciones".'
+                    f'{prefix}: debe incluir al menos 2 "opciones".'
                 )
             valores_vistos = set()
             for op_idx, opcion_data in enumerate(opciones, start=1):
@@ -87,10 +87,10 @@ def _validate_opciones_progresivas(data):
                     valor = int(opcion_data['valor'])
                 except (TypeError, ValueError) as exc:
                     raise ImportTestError(f'{op_prefix}: "valor" debe ser un entero.') from exc
-                if valor < 1 or valor > 4:
-                    raise ImportTestError(f'{op_prefix}: "valor" debe estar entre 1 y 4.')
+                if valor < 1:
+                    raise ImportTestError(f'{op_prefix}: "valor" debe ser un entero >= 1.')
                 if valor in valores_vistos:
-                    raise ImportTestError(f'{prefix}: los valores de opciones deben ser únicos (1-4).')
+                    raise ImportTestError(f'{prefix}: los valores de opciones deben ser únicos.')
                 valores_vistos.add(valor)
 
 
@@ -251,8 +251,6 @@ def import_test_from_json(data, instrumento_objetivo=None):
                 f'seleccionado ("{instrumento_objetivo.slug}").'
             )
         instrumento_data['slug'] = instrumento_objetivo.slug
-        instrumento_objetivo.dimensiones.all().delete()
-        instrumento_objetivo.opciones.all().delete()
         instrumento = instrumento_objetivo
         created = False
         _apply_instrumento_fields(instrumento, instrumento_data)
@@ -273,6 +271,11 @@ def import_test_from_json(data, instrumento_objetivo=None):
                 ),
             },
         )
+
+    # Reemplazar contenido relacionado para evitar dimensiones/escalas huérfanas
+    # al reimportar (tanto por slug como al actualizar un test seleccionado).
+    instrumento.dimensiones.all().delete()
+    instrumento.opciones.all().delete()
 
     if tipo == Instrumento.TIPO_ESCALA_LIKERT:
         _import_escalas_likert(instrumento, data['escalas'])

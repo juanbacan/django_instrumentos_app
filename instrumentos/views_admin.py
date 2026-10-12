@@ -25,7 +25,7 @@ def _import_json_help_message(instrumento=None):
             Debe contener <code>instrumento</code> y <code>dimensiones</code>.
             <br><small class="text-muted">
                 <code>instrumento.tipo_instrumento</code>: <code>escala_likert</code> (default, requiere <code>escalas</code>)
-                o <code>opciones_progresivas</code> (4 opciones por ítem, sin escalas globales).
+                o <code>opciones_progresivas</code> (≥2 opciones por ítem, sin escalas globales).
                 Opcional: <code>premium</code>, <code>tiempo_limite_*</code>, <code>modo_visualizacion</code>
                 (<code>paginado</code> o <code>simulador</code>), <code>niveles_retroalimentacion</code>.
             </small>
@@ -202,8 +202,6 @@ class InstrumentoAdminView(ModelCRUDView):
             'descargar_url': f'{request.path}?action=descargar_json&id={instrumento.id}',
         })
         return render(request, 'instrumentos/admin/instrumento_json_modal.html', context)
-    
-        return render(request, 'instrumentos/admin/instrumento_json_modal.html', context)
 
     def get_importar(self, request, context, *args, **kwargs):
         """Mostrar formulario para importar un test nuevo desde JSON."""
@@ -233,12 +231,13 @@ class InstrumentoAdminView(ModelCRUDView):
             data = load_test_json_from_form(form)
             result = import_test_from_json(data, instrumento_objetivo=instrumento_objetivo)
             messages.success(request, _success_import_message(result))
-            return success_json({
-                'mensaje': 'Test actualizado exitosamente' if result['reemplazado'] else (
-                    'Test creado exitosamente' if result['created'] else 'Test actualizado exitosamente'
-                ),
-                'url': request.path,
-            })
+            if result['reemplazado']:
+                mensaje = 'Test actualizado exitosamente'
+            elif result['created']:
+                mensaje = 'Test creado exitosamente'
+            else:
+                mensaje = 'Test actualizado exitosamente'
+            return success_json(mensaje, url=request.path, request=request)
         except ImportTestError as exc:
             return error_json(str(exc))
         except Exception as exc:

@@ -294,32 +294,54 @@ class Intento(ModeloBase):
         return self._formatear_resultados_dimension(calculo_temp, min_val, max_val)
 
     def _calcular_resultados_progresivas(self):
-        """Progresivas: suma directa del valor elegido (1-4), % sobre ítems respondidos."""
-        respuestas = self.respuestas.select_related('item__dimension', 'item_opcion')
+        """Progresivas: suma del valor elegido; % según min/max real de opciones por ítem."""
+        respuestas = (
+            self.respuestas
+            .select_related('item__dimension', 'item_opcion')
+            .prefetch_related('item__opciones')
+        )
 
         if not respuestas.exists():
             return {}
 
-        min_val = 1
-        max_val = 4
-        calculo_temp = {}
-
+        resultados = {}
         for r in respuestas:
             if not r.item_opcion_id:
                 continue
             dim_nombre = r.item.dimension.nombre
             dim_id = r.item.dimension.id
-            puntaje_final = r.item_opcion.valor
-            if dim_nombre not in calculo_temp:
-                calculo_temp[dim_nombre] = {
+            valores = [op.valor for op in r.item.opciones.all()]
+            if not valores:
+                continue
+            min_val = min(valores)
+            max_val = max(valores)
+            if dim_nombre not in resultados:
+                resultados[dim_nombre] = {
                     'dimension_id': dim_id,
                     'puntaje_obtenido': 0,
-                    'items_count': 0,
+                    'puntaje_minimo': 0,
+                    'puntaje_maximo': 0,
                 }
-            calculo_temp[dim_nombre]['puntaje_obtenido'] += puntaje_final
-            calculo_temp[dim_nombre]['items_count'] += 1
+            resultados[dim_nombre]['puntaje_obtenido'] += r.item_opcion.valor
+            resultados[dim_nombre]['puntaje_minimo'] += min_val
+            resultados[dim_nombre]['puntaje_maximo'] += max_val
 
-        return self._formatear_resultados_dimension(calculo_temp, min_val, max_val)
+        formateado = {}
+        for dim_nombre, datos in resultados.items():
+            rango_total = datos['puntaje_maximo'] - datos['puntaje_minimo']
+            puntaje_ajustado = datos['puntaje_obtenido'] - datos['puntaje_minimo']
+            porcentaje = (
+                (puntaje_ajustado / rango_total) * 100
+                if rango_total > 0
+                else 0
+            )
+            formateado[dim_nombre] = {
+                'dimension_id': datos['dimension_id'],
+                'puntaje_obtenido': datos['puntaje_obtenido'],
+                'puntaje_maximo': datos['puntaje_maximo'],
+                'porcentaje': round(porcentaje, 2),
+            }
+        return formateado
 
     def _puntaje_respuesta(self, respuesta, max_val, min_val, constante_inversion=None):
         if self.instrumento.es_escala_likert:
@@ -340,7 +362,7 @@ class Intento(ModeloBase):
         if self.instrumento.es_escala_likert:
             valor_objetivo = min_val if item.es_inverso else max_val
             return opciones_por_valor.get(valor_objetivo, '')
-        opcion_max = item.opciones.filter(valor=max_val).first()
+        opcion_max = max(item.opciones.all(), key=lambda o: o.valor, default=None)
         return opcion_max.texto if opcion_max else ''
 
     def obtener_detalle_respuestas(self):
@@ -369,9 +391,9 @@ class Intento(ModeloBase):
                 .order_by('item__dimension__orden', 'item__orden', 'item__id')
             )
         else:
-            max_val = 4
-            min_val = 1
             constante_inversion = None
+            max_val = None
+            min_val = None
 
             respuestas = (
                 self.respuestas
@@ -382,6 +404,11 @@ class Intento(ModeloBase):
             )
 
         for respuesta in respuestas:
+            if instrumento.es_opciones_progresivas:
+                valores_item = [op.valor for op in respuesta.item.opciones.all()]
+                max_val = max(valores_item) if valores_item else respuesta.item_opcion.valor
+                min_val = min(valores_item) if valores_item else respuesta.item_opcion.valor
+
             puntaje = self._puntaje_respuesta(
                 respuesta, max_val, min_val, constante_inversion
             )

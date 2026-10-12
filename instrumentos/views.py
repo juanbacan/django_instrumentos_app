@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Min
 from django.http import Http404
 from django.http import JsonResponse
 from django.urls import reverse
@@ -406,13 +406,18 @@ def ver_resultados(request, intento_id):
             # Formato antiguo: fallback
             puntaje = dim_data
             if intento.instrumento.es_opciones_progresivas:
-                max_val = 4
+                agg = ItemOpcion.objects.filter(item__dimension=dimension).aggregate(
+                    max_val=Max('valor'),
+                    min_val=Min('valor'),
+                )
+                max_val = agg['max_val'] or 0
+                min_val = agg['min_val'] or 1
             else:
                 max_val = intento.instrumento.opciones.aggregate(max_val=Max('valor_nominal'))['max_val'] or 0
+                min_val = 1
             total_items = dimension.items.count()
             puntaje_maximo = total_items * max_val
             if intento.instrumento.es_opciones_progresivas and max_val:
-                min_val = 1
                 puntaje_minimo = total_items * min_val
                 rango = puntaje_maximo - puntaje_minimo
                 porcentaje = ((puntaje - puntaje_minimo) / rango * 100) if rango else 0
